@@ -19,7 +19,7 @@ from astrbot.api import AstrBotConfig, logger
 from astrbot.api.all import MessageChain
 from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.message_components import Plain
-from astrbot.api.star import Context, Star, register
+from astrbot.api.star import Context, Star, StarTools, register
 
 # 插件元数据
 PLUGIN_NAME = "astrbot_plugin_daily_news"
@@ -30,7 +30,7 @@ try:
 except ImportError:
     from hub_bridge import HUB_PROTOCOL_VERSION, emit_hub_event
 
-PLUGIN_VERSION = "1.2.1"
+PLUGIN_VERSION = "1.3.0"
 
 # 后台定时检查间隔（秒）
 PUSH_CHECK_INTERVAL = 30
@@ -80,13 +80,30 @@ class DailyNewsPlugin(Star):
     def __init__(self, context: Context, config: AstrBotConfig = None):
         super().__init__(context)
         self.config = config or {}
-        # 数据目录（去重推送记录持久化位置）
-        self.data_dir = os.path.join(
+        # 数据目录：优先使用 AstrBot 官方 StarTools.get_data_dir()
+        try:
+            self.data_dir = os.path.abspath(str(StarTools.get_data_dir(PLUGIN_NAME)))
+        except Exception:
+            self.data_dir = os.path.join(
+                os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                "plugin_data",
+                PLUGIN_NAME,
+            )
+        os.makedirs(self.data_dir, exist_ok=True)
+        _legacy_dir = os.path.join(
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
             "plugin_data",
             PLUGIN_NAME,
         )
-        os.makedirs(self.data_dir, exist_ok=True)
+        if os.path.isdir(_legacy_dir) and os.path.abspath(_legacy_dir) != self.data_dir:
+            import shutil
+            try:
+                for _fn in os.listdir(_legacy_dir):
+                    _sp, _dp = os.path.join(_legacy_dir, _fn), os.path.join(self.data_dir, _fn)
+                    if os.path.isfile(_sp) and not os.path.exists(_dp):
+                        shutil.copy2(_sp, _dp)
+            except Exception:
+                pass
 
         # 去重记录：{日期(YYYY-MM-DD): [已推送群号, ...]}
         self._pushed: dict[str, list[str]] = {}
@@ -437,6 +454,8 @@ class DailyNewsPlugin(Star):
             raw = resp.read(MAX_BODY_BYTES + 1)
         if len(raw) > MAX_BODY_BYTES:
             raise ValueError(f"响应体过大（>{MAX_BODY_BYTES} 字节）")
+        if b"<!entity" in raw.lower():
+            raise ValueError("拒绝包含 XML 实体声明（<!ENTITY）的不安全内容")
         root = ET.fromstring(raw)
         items = []
         # 兼容 RSS(<item>) 与 Atom(<entry>)

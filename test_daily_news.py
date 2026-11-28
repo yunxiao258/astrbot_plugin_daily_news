@@ -1,18 +1,18 @@
-# -*- coding: utf-8 -*-
 """每日新闻聚合播报插件测试：时间解析、时效过滤、时间标签、格式化
 
 使用内存替身构造实例，不联网、不写真实 plugin_data。
 """
+
 import asyncio
 import os
 import sys
 import unittest
 import urllib.parse
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from astrbot_plugin_daily_news.main import BING_RSS_URL, CN_TZ, DailyNewsPlugin  # noqa: E402
+from astrbot_plugin_daily_news.main import BING_RSS_URL, CN_TZ, DailyNewsPlugin
 
 # 本地时区偏移（用于构造 aware 时间）
 LOCAL = datetime.now().astimezone().tzinfo
@@ -69,7 +69,10 @@ class TestFilterRecent(unittest.TestCase):
     def _items(self, *hours_ago):
         now = datetime.now().astimezone()
         return [
-            {"title": f"新闻{i}", "pub_time": now - timedelta(hours=h) if h is not None else None}
+            {
+                "title": f"新闻{i}",
+                "pub_time": now - timedelta(hours=h) if h is not None else None,
+            }
             for i, h in enumerate(hours_ago)
         ]
 
@@ -145,12 +148,17 @@ class TestFormatNews(unittest.TestCase):
 
     def test_format_with_time(self):
         p = make_plugin()
-        text = p._format_news([
-            {"title": "标题A", "summary": "摘要", "source": "36氪",
-             "pub_time": aware(8)},
-            {"title": "标题B", "summary": "", "source": "cnBeta",
-             "pub_time": None},
-        ])
+        text = p._format_news(
+            [
+                {
+                    "title": "标题A",
+                    "summary": "摘要",
+                    "source": "36氪",
+                    "pub_time": aware(8),
+                },
+                {"title": "标题B", "summary": "", "source": "cnBeta", "pub_time": None},
+            ]
+        )
         self.assertIn("[08:00] 标题A", text)
         self.assertIn("2. 标题B", text)
         self.assertIn("来源: 36氪", text)
@@ -161,14 +169,16 @@ class TestFormatNews(unittest.TestCase):
 
     def test_all_invalid_returns_empty(self):
         p = make_plugin()
-        self.assertEqual(p._format_news([{"title": "", "summary": "", "source": ""}]), "")
+        self.assertEqual(
+            p._format_news([{"title": "", "summary": "", "source": ""}]), ""
+        )
 
 
 class TestBingSearch(unittest.TestCase):
     """Bing 搜索集成"""
 
     def test_bing_url_encoded(self):
-        p = make_plugin()
+        p = make_plugin()  # noqa: F841
         url = BING_RSS_URL.format(
             count=10,
             query=urllib.parse.quote("科技 新闻"),
@@ -181,13 +191,19 @@ class TestBingSearch(unittest.TestCase):
         """配置关键词时：Bing 源优先于 RSS 源"""
         p = make_plugin({"news_bing_query": "热点"})
         base = datetime(2026, 8, 14, 12, 0, tzinfo=CN_TZ)
-        p._fetch_bing = lambda query, count=10: [{"title": "Bing条目", "pub_time": base}]
-        p._fetch_rss = lambda url, source: [{"title": f"RSS:{source}", "pub_time": base - timedelta(hours=1)}]
+        p._fetch_bing = lambda query, count=10: [
+            {"title": "Bing条目", "pub_time": base}
+        ]
+        p._fetch_rss = lambda url, source: [
+            {"title": f"RSS:{source}", "pub_time": base - timedelta(hours=1)}
+        ]
         p._filter_recent = lambda items, now=None: items
         news = p._fetch_news()
         self.assertEqual(news[0]["title"], "Bing条目")
         # 手动关键词覆盖配置关键词
-        p._fetch_bing = lambda query, count=10: [{"title": f"手动:{query}", "pub_time": base}]
+        p._fetch_bing = lambda query, count=10: [
+            {"title": f"手动:{query}", "pub_time": base}
+        ]
         news = p._fetch_news(bing_query="自定义词")
         self.assertEqual(news[0]["title"], "手动:自定义词")
 
@@ -195,7 +211,9 @@ class TestBingSearch(unittest.TestCase):
         """未配置关键词且无手动关键词：不调用 Bing"""
         p = make_plugin()
         called = []
-        p._fetch_bing = lambda query, count=10: called.append(query) or [{"title": "不应出现"}]
+        p._fetch_bing = lambda query, count=10: (
+            called.append(query) or [{"title": "不应出现"}]
+        )
         p._fetch_rss = lambda url, source: []
         p._filter_recent = lambda items, now=None: items
         news = p._fetch_news()
@@ -206,7 +224,9 @@ class TestBingSearch(unittest.TestCase):
         """Bing 失败时降级到 RSS 源（3 个 RSS 源各 1 条）"""
         p = make_plugin({"news_bing_query": "热点"})
         base = datetime(2026, 8, 14, 12, 0, tzinfo=CN_TZ)
-        p._fetch_bing = lambda query, count=10: (_ for _ in ()).throw(Exception("Bing 挂了"))
+        p._fetch_bing = lambda query, count=10: (_ for _ in ()).throw(
+            Exception("Bing 挂了")
+        )
         p._fetch_rss = lambda url, source: [{"title": "RSS兜底", "pub_time": base}]
         p._filter_recent = lambda items, now=None: items
         news = p._fetch_news()
@@ -220,9 +240,10 @@ class TestManualNews(unittest.TestCase):
     def _plugin(self):
         p = make_plugin()
         captured = {}
-        p._fetch_news = lambda limit, bing_query=None: captured.update(
-            limit=limit, q=bing_query
-        ) or [{"title": "t", "url": "http://x", "date": "2026-08-17", "source": "s"}]
+        p._fetch_news = lambda limit, bing_query=None: (
+            captured.update(limit=limit, q=bing_query)
+            or [{"title": "t", "url": "http://x", "date": "2026-08-17", "source": "s"}]
+        )
         return p, captured
 
     def test_keyword_passed_and_limit_default(self):

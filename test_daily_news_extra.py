@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """daily_news 插件新功能测试（v1.1.0）：分类订阅、关键词过滤、历史回看归档。"""
 
 import asyncio
@@ -11,7 +10,7 @@ from datetime import datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from astrbot_plugin_daily_news.main import (  # noqa: E402
+from astrbot_plugin_daily_news.main import (
     NEWS_CATEGORIES,
     DailyNewsPlugin,
 )
@@ -67,9 +66,24 @@ def make_plugin(config=None):
 
 def sample_news():
     return [
-        {"title": "AI 大模型发布", "summary": "某公司发布新一代模型", "source": "科技源", "pub_time": None},
-        {"title": "股市大涨", "summary": "沪指突破 4000 点", "source": "财经源", "pub_time": None},
-        {"title": "世界杯开幕", "summary": "足球盛宴开启", "source": "体育源", "pub_time": None},
+        {
+            "title": "AI 大模型发布",
+            "summary": "某公司发布新一代模型",
+            "source": "科技源",
+            "pub_time": None,
+        },
+        {
+            "title": "股市大涨",
+            "summary": "沪指突破 4000 点",
+            "source": "财经源",
+            "pub_time": None,
+        },
+        {
+            "title": "世界杯开幕",
+            "summary": "足球盛宴开启",
+            "source": "体育源",
+            "pub_time": None,
+        },
     ]
 
 
@@ -98,10 +112,12 @@ class TestKeywordFilter(unittest.TestCase):
         self.assertEqual(len(kept), 3)
 
     def test_combined_black_and_white(self):
-        p, _ = make_plugin({
-            "news_required_keywords": "发布",
-            "news_filter_keywords": "股市",
-        })
+        p, _ = make_plugin(
+            {
+                "news_required_keywords": "发布",
+                "news_filter_keywords": "股市",
+            }
+        )
         kept = p._apply_keyword_filters(sample_news())
         self.assertEqual([n["title"] for n in kept], ["AI 大模型发布"])
 

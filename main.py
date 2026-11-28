@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """AstrBot 每日新闻聚合播报插件：手动/定时抓取并推送今日聚合新闻
 
 v1.1.0 新增：分类订阅（科技/财经/体育等预置关键词组）、关键词过滤（黑/白名单）、
@@ -11,15 +10,15 @@ import json
 import os
 import re
 import urllib.parse
-import urllib.request
 import xml.etree.ElementTree as ET
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
+import httpx
 from astrbot.api import AstrBotConfig, logger
 from astrbot.api.all import MessageChain
 from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.message_components import Plain
-from astrbot.api.star import Context, Star, StarTools, register
+from astrbot.api.star import Context, Star, StarTools
 
 # 插件元数据
 PLUGIN_NAME = "astrbot_plugin_daily_news"
@@ -30,7 +29,7 @@ try:
 except ImportError:
     from hub_bridge import HUB_PROTOCOL_VERSION, emit_hub_event
 
-PLUGIN_VERSION = "1.3.1"
+PLUGIN_VERSION = "1.3.2"
 
 # 后台定时检查间隔（秒）
 PUSH_CHECK_INTERVAL = 30
@@ -72,7 +71,6 @@ MAX_BODY_BYTES = 2 * 1024 * 1024
 CN_TZ = timezone(timedelta(hours=8))
 
 
-@register(PLUGIN_NAME, PLUGIN_AUTHOR, PLUGIN_DESC, PLUGIN_VERSION)
 class DailyNewsPlugin(Star):
     HUB_PROTOCOL_VERSION = HUB_PROTOCOL_VERSION
     """每日新闻聚合播报：/新闻 手动推送；定时向目标群自动推送"""
@@ -85,7 +83,9 @@ class DailyNewsPlugin(Star):
             self.data_dir = os.path.abspath(str(StarTools.get_data_dir(PLUGIN_NAME)))
         except Exception:
             self.data_dir = os.path.join(
-                os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                os.path.dirname(
+                    os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+                ),
                 "plugin_data",
                 PLUGIN_NAME,
             )
@@ -98,9 +98,13 @@ class DailyNewsPlugin(Star):
         )
         if os.path.isdir(_legacy_dir) and os.path.abspath(_legacy_dir) != self.data_dir:
             import shutil
+
             try:
                 for _fn in os.listdir(_legacy_dir):
-                    _sp, _dp = os.path.join(_legacy_dir, _fn), os.path.join(self.data_dir, _fn)
+                    _sp, _dp = (
+                        os.path.join(_legacy_dir, _fn),
+                        os.path.join(self.data_dir, _fn),
+                    )
                     if os.path.isfile(_sp) and not os.path.exists(_dp):
                         shutil.copy2(_sp, _dp)
             except Exception:
@@ -116,7 +120,9 @@ class DailyNewsPlugin(Star):
         self._task: asyncio.Task | None = None
         self._running = False
 
-        logger.info(f"【{PLUGIN_NAME}】插件初始化完成，定时播报: {self.config.get('news_push_enable', False)}")
+        logger.info(
+            f"【{PLUGIN_NAME}】插件初始化完成，定时播报: {self.config.get('news_push_enable', False)}"
+        )
 
     # ========== 工具方法 ==========
 
@@ -261,9 +267,9 @@ class DailyNewsPlugin(Star):
             raw = self._load_archive()
             archives = raw.setdefault("archives", {})
             archives[date_str] = {"text": text, "count": int(count)}
-            cutoff = (
-                datetime.now() - timedelta(days=self._archive_days())
-            ).strftime("%Y-%m-%d")
+            cutoff = (datetime.now() - timedelta(days=self._archive_days())).strftime(
+                "%Y-%m-%d"
+            )
             raw["archives"] = {d: v for d, v in sorted(archives.items()) if d >= cutoff}
             tmp = self._archive_file() + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
@@ -344,7 +350,9 @@ class DailyNewsPlugin(Star):
 
     # ========== 新闻抓取 ==========
 
-    def _fetch_news(self, limit: int = DEFAULT_NEWS_LIMIT, bing_query: str | None = None) -> list[dict]:
+    def _fetch_news(
+        self, limit: int = DEFAULT_NEWS_LIMIT, bing_query: str | None = None
+    ) -> list[dict]:
         """抓取今日聚合新闻。
 
         bing_query 为 None 时使用配置 news_bing_query（空则跳过 Bing）。
@@ -376,7 +384,10 @@ class DailyNewsPlugin(Star):
                 logger.warning(f"【{PLUGIN_NAME}】抓取 {src_name} 失败: {e}")
                 continue
         # 发布时间倒序（无时间的排最末，key 用时间戳避免 aware/naive 混比）
-        news.sort(key=lambda it: (it.get("pub_time").timestamp() if it.get("pub_time") else 0), reverse=True)
+        news.sort(
+            key=lambda it: it.get("pub_time").timestamp() if it.get("pub_time") else 0,
+            reverse=True,
+        )
         news = self._filter_recent(news)
         news = self._apply_keyword_filters(news)
         return news[:limit]
@@ -392,7 +403,9 @@ class DailyNewsPlugin(Star):
         )
         return self._fetch_rss(url, "Bing搜索")
 
-    def _filter_recent(self, items: list[dict], now: datetime | None = None) -> list[dict]:
+    def _filter_recent(
+        self, items: list[dict], now: datetime | None = None
+    ) -> list[dict]:
         """按 news_max_age_hours 过滤旧新闻（0/负值=不过滤）。
 
         无时间字段的条目不参与过滤（保留，排到末尾）。
@@ -407,9 +420,11 @@ class DailyNewsPlugin(Star):
         # 分级放宽：先严格（max_hours），为空再放宽到 2 倍，仍为空则全部保留
         for hours in (max_hours, max_hours * 2):
             kept = [
-                it for it in items
+                it
+                for it in items
                 if it.get("pub_time") is None
-                or (now - self._as_aware(it["pub_time"])).total_seconds() <= hours * 3600
+                or (now - self._as_aware(it["pub_time"])).total_seconds()
+                <= hours * 3600
             ]
             if kept:
                 return kept
@@ -437,24 +452,32 @@ class DailyNewsPlugin(Star):
             if t:
                 # parsedate_tz 返回 10 元组，末位为 UTC 以东偏移秒数（+0800 → +28800）
                 utc_naive = datetime(*t[:6]) - timedelta(seconds=(t[9] or 0))
-                return utc_naive.replace(tzinfo=timezone.utc).astimezone(CN_TZ)
+                return utc_naive.replace(tzinfo=UTC).astimezone(CN_TZ)
         except (TypeError, ValueError, OverflowError):
             pass
         try:
             dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
             if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=timezone.utc)
+                dt = dt.replace(tzinfo=UTC)
             return dt.astimezone(CN_TZ)
         except ValueError:
             return None
 
     def _fetch_rss(self, url: str, source: str) -> list[dict]:
-        """抓取单个 RSS/Atom 源并解析出新闻条目（标准库 urllib + ElementTree，应在线程中调用）"""
-        req = urllib.request.Request(url, headers={"User-Agent": _UA})
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            raw = resp.read(MAX_BODY_BYTES + 1)
-        if len(raw) > MAX_BODY_BYTES:
-            raise ValueError(f"响应体过大（>{MAX_BODY_BYTES} 字节）")
+        """抓取单个 RSS/Atom 源并解析出新闻条目（httpx + ElementTree，应在线程中调用）"""
+        chunks: list[bytes] = []
+        total = 0
+        with httpx.Client(timeout=10.0, follow_redirects=True) as client:
+            with client.stream("GET", url, headers={"User-Agent": _UA}) as resp:
+                resp.raise_for_status()
+                for chunk in resp.iter_bytes(chunk_size=16384):
+                    if not chunk:
+                        continue
+                    total += len(chunk)
+                    if total > MAX_BODY_BYTES:
+                        raise ValueError(f"响应体过大（>{MAX_BODY_BYTES} 字节）")
+                    chunks.append(chunk)
+        raw = b"".join(chunks)
         if b"<!entity" in raw.lower():
             raise ValueError("拒绝包含 XML 实体声明（<!ENTITY）的不安全内容")
         root = ET.fromstring(raw)
@@ -480,12 +503,14 @@ class DailyNewsPlugin(Star):
                 or self._node_text(node, "published")
                 or self._node_text(node, "updated")
             )
-            items.append({
-                "title": title,
-                "summary": summary,
-                "source": source,
-                "pub_time": self._parse_time(pub_raw) if pub_raw else None,
-            })
+            items.append(
+                {
+                    "title": title,
+                    "summary": summary,
+                    "source": source,
+                    "pub_time": self._parse_time(pub_raw) if pub_raw else None,
+                }
+            )
         return items
 
     @staticmethod
@@ -621,7 +646,18 @@ class DailyNewsPlugin(Star):
                 continue
             if await self._send_text_to(umo, text):
                 self._mark_pushed(today, group)
-                emit_hub_event(PLUGIN_NAME, "daily_news.pushed", {"umo": umo, "group_id": group, "date": today, "count": len(news), "summary": text[:280]}, self.context)
+                emit_hub_event(
+                    PLUGIN_NAME,
+                    "daily_news.pushed",
+                    {
+                        "umo": umo,
+                        "group_id": group,
+                        "date": today,
+                        "count": len(news),
+                        "summary": text[:280],
+                    },
+                    self.context,
+                )
 
     # ========== 指令处理 ==========
 
@@ -635,10 +671,12 @@ class DailyNewsPlugin(Star):
         try:
             self._learn_platform(event)
             sender = event.get_sender_id()
-            logger.info(f"【{PLUGIN_NAME}】收到手动抓取请求，会话: {str(event.session)}, 发送者: {sender}")
+            logger.info(
+                f"【{PLUGIN_NAME}】收到手动抓取请求，会话: {event.session!s}, 发送者: {sender}"
+            )
             # 解析参数：兼容唤醒前缀剥离前后的格式
             raw = event.message_str or ""
-            m = re.match(r"^[\\/／]?\s*新闻\s*(.*)$", raw, re.S)
+            m = re.match(r"^[\\/／]?\s*新闻\s*(.*)$", raw, re.DOTALL)
             query = (m.group(1) or "").strip() if m else ""
 
             # 历史回看：/新闻 历史 [日期] 或 /新闻 回看 [日期]
@@ -659,7 +697,9 @@ class DailyNewsPlugin(Star):
             text = self._format_news(news)
             if not text:
                 if bing_query:
-                    return self._send_text(event, f"❌ 未找到与「{bing_query}」相关的新闻，请换关键词重试")
+                    return self._send_text(
+                        event, f"❌ 未找到与「{bing_query}」相关的新闻，请换关键词重试"
+                    )
                 return self._send_text(event, "❌ 今日新闻抓取失败或为空，请稍后重试")
             # 成功抓取后归档快照（关键词/分类搜索同样存档，供 /新闻 历史 回看）
             self._save_archive_snapshot(
@@ -668,7 +708,7 @@ class DailyNewsPlugin(Star):
             return self._send_text(event, text)
         except Exception as e:
             logger.error(f"【{PLUGIN_NAME}】手动抓取新闻异常: {e}")
-            return self._send_text(event, f"❌ 抓取新闻时出错: {str(e)}")
+            return self._send_text(event, f"❌ 抓取新闻时出错: {e!s}")
 
     def _cmd_history(self, event: AstrMessageEvent, date_arg: str):
         """/新闻 历史 [YYYY-MM-DD]：回看历史新闻快照（缺省回看最近一天）"""
@@ -677,7 +717,8 @@ class DailyNewsPlugin(Star):
             hint = f"❌ 没有 {target} 的新闻存档" if date_arg else "📭 暂无新闻存档"
             return self._send_text(
                 event,
-                hint + "\n提示：成功抓取过的新闻会自动按日存档，之后即可用 /新闻 历史 [日期] 回看",
+                hint
+                + "\n提示：成功抓取过的新闻会自动按日存档，之后即可用 /新闻 历史 [日期] 回看",
             )
         return self._send_text(event, self._format_archive(target, snap))
 
@@ -706,7 +747,11 @@ class DailyNewsPlugin(Star):
         return {
             "version": PLUGIN_VERSION,
             "status": "online",
-            "metrics": {"定时播报": "开" if self._push_enabled() else "关", "目标群": len(self._push_groups()), "播报时间": self._push_time()},
+            "metrics": {
+                "定时播报": "开" if self._push_enabled() else "关",
+                "目标群": len(self._push_groups()),
+                "播报时间": self._push_time(),
+            },
             "actions": ["fetch_latest", "get_archive"],
         }
 
@@ -715,11 +760,16 @@ class DailyNewsPlugin(Star):
         if action == "fetch_latest":
             kw = str(p.get("keyword", "") or "").strip()
             try:
-                raw_items = await asyncio.to_thread(self._fetch_news, DEFAULT_NEWS_LIMIT, kw or None)
+                raw_items = await asyncio.to_thread(
+                    self._fetch_news, DEFAULT_NEWS_LIMIT, kw or None
+                )
             except Exception as exc:
                 return {"ok": False, "error": f"抓取新闻失败：{exc}"}
             items = [
-                {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in it.items()}
+                {
+                    k: (v.isoformat() if hasattr(v, "isoformat") else v)
+                    for k, v in it.items()
+                }
                 for it in (raw_items or [])[:10]
             ]
             return {"ok": True, "data": {"count": len(items), "items": items}}

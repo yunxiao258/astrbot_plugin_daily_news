@@ -23,14 +23,14 @@ AstrBot 插件：手动或定时抓取并推送今日聚合新闻（标题+摘�
 - 全部被过滤时不强制清空，自动放弃过滤避免推送空白
 
 ### 历史回看（v1.1.0）
-- 每次成功抓取（手动 / 定时 / 搜索）自动把当日快照存档到 `plugin_data`
+- 每次成功抓取（手动 / 定时 / 搜索）自动把当日快照存档到 `data/plugin_data/astrbot_plugin_daily_news/`
 - `/新闻 历史`：回看最近一天的新闻快照
 - `/新闻 历史 2026-08-15`：回看指定日期（支持 `MM-DD` 简写）
 - 快照保留 `news_archive_days` 天（默认 7，上限 90），过期自动清理
 
 ### 定时播报
 - 后台每 30 秒检查一次，到达配置时间 `news_push_time` 时向目标群自动推送今日聚合新闻
-- 同一天同一群只推送一次（去重记录持久化到 plugin_data），避免重复骚扰
+- 同一天同一群只推送一次（去重记录持久化到 `data/plugin_data/astrbot_plugin_daily_news/`），避免重复骚扰
 - 抓取失败返回空时本次跳过推送，不影响插件运行
 
 ### 新闻时效
@@ -74,7 +74,7 @@ AstrBot 插件：手动或定时抓取并推送今日聚合新闻（标题+摘�
 
 ## 数据
 
-去重推送记录持久化于 `plugin_data/astrbot_plugin_daily_news/`：
+去重推送记录通过 `StarTools.get_data_dir()` 持久化于 `data/plugin_data/astrbot_plugin_daily_news/`：
 
 - `pushed.json`：`{日期: [已推送群号, ...]}`，用于同天同群去重（跨重启生效）
 
